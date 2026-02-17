@@ -1,4 +1,4 @@
-# ftp-manager
+# rsync-manager.sh
 
 Linux script for syncing remote files with `rsync`.
 
@@ -38,7 +38,7 @@ sudo apt-get install -y sshpass
 ## Project structure
 
 ```text
-ftp-manager/
+rsync-manager.sh/
 │   └── rsync-manager.sh
 ├── config/
 │   └── ftp_config.json
