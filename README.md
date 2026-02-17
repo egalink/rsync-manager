@@ -39,9 +39,9 @@ sudo apt-get install -y sshpass
 
 ```text
 rsync-manager.sh/
-│   └── rsync-manager.sh
-├── config/
-│   └── ftp_config.json
+├── rsync-manager.sh
+└── LICENSE
+└── README.md
 └── logs/
 ```
 
