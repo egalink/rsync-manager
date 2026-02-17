@@ -1,8 +1,10 @@
 # rsync-manager.sh
 
-Linux script for syncing remote files with `rsync`.
+Linux script for bidirectional file synchronization with `rsync`.
 
 - Script name: `rsync-manager.sh`
+- Version: `3.1.0`
+- Modes: **Download** (remote → local) or **Upload** (local → remote)
 - Supported execution modes:
     - `./rsync-manager.sh`
     - `sh rsync-manager.sh`
@@ -10,6 +12,7 @@ Linux script for syncing remote files with `rsync`.
 
 ## Features
 
+- **Bidirectional sync**: Download from remote to local, or upload from local to remote.
 - Efficient incremental synchronization with `rsync`.
 - SSH/SFTP support (password or SSH key) and `rsync daemon` support.
 - Filters by category, extension, and size.
@@ -49,20 +52,26 @@ rsync-manager.sh/
 
 ```bash
 chmod +x rsync-manager.sh
-./rsync-manager.sh [OPTIONS] <remote_directory> <local_directory>
+./rsync-manager.sh [OPTIONS] <source_directory> <destination_directory>
 ```
 
 Also valid:
 
 ```bash
-sh rsync-manager.sh [OPTIONS] <remote_directory> <local_directory>
-bash rsync-manager.sh [OPTIONS] <remote_directory> <local_directory>
+sh rsync-manager.sh [OPTIONS] <source_directory> <destination_directory>
+bash rsync-manager.sh [OPTIONS] <source_directory> <destination_directory>
 ```
 
-Basic example:
+Basic examples:
 
+**Download** (remote → local, default mode):
 ```bash
 ./rsync-manager.sh /media /tmp/backup -c config/ftp_config.json --include-all
+```
+
+**Upload** (local → remote, use `--upload`):
+```bash
+./rsync-manager.sh /tmp/backup /media -c config/ftp_config.json --upload --include-all
 ```
 
 ## Script options
@@ -101,7 +110,8 @@ Valid size formats:
 
 - `-d, --dry-run`
 - `-v, --verbose`
-- `--delete`
+- `--delete` (removes destination files missing on source)
+- `--upload` (enables upload mode: local → remote)
 - `--log-dir DIR`
 - `--rsync-opt OPT` (repeatable)
 - `-h, --help`
@@ -181,6 +191,8 @@ Current policy in this repo:
 
 ## Examples
 
+### Download mode (remote → local)
+
 Images only:
 
 ```bash
@@ -217,16 +229,44 @@ Dry-run + extra rsync options:
 ./rsync-manager.sh /files /data/files -c config/ftp_config.json --include-all --dry-run -- --checksum --itemize-changes
 ```
 
+### Upload mode (local → remote)
+
+Upload images from local to remote:
+
+```bash
+./rsync-manager.sh /data/photos /backup/photos -c config/ftp_config.json --upload --include-images
+```
+
+Upload videos with bandwidth limit:
+
+```bash
+./rsync-manager.sh /data/videos /backup/videos -c config/ftp_config.json --upload --include-videos -- --bwlimit=5m
+```
+
+Upload documents and delete remote files not present locally:
+
+```bash
+./rsync-manager.sh /data/docs /backup/docs -c config/ftp_config.json --upload --include-docs --delete
+```
+
+Upload all files with dry-run:
+
+```bash
+./rsync-manager.sh /data/backup /remote/backup -c config/ftp_config.json --upload --include-all --dry-run
+```
+
 ## Useful rsync recipes
 
 | Scenario | Recommended command |
 |---|---|
-| Validate changes without copying files | `./rsync-manager.sh /src /dst -c config/ftp_config.json --dry-run -- --itemize-changes --checksum` |
+| Validate changes without copying files (download) | `./rsync-manager.sh /src /dst -c config/ftp_config.json --dry-run -- --itemize-changes --checksum` |
+| Validate changes without copying files (upload) | `./rsync-manager.sh /src /dst -c config/ftp_config.json --upload --dry-run -- --itemize-changes --checksum` |
 | Limit bandwidth | `./rsync-manager.sh /src /dst -c config/ftp_config.json -- --bwlimit=2m` |
 | Follow symlinks and copy referenced content | `./rsync-manager.sh /src /dst -c config/ftp_config.json -- --copy-links` |
 | Remove empty dirs in destination when filtering | `./rsync-manager.sh /src /dst -c config/ftp_config.json --include-all --delete -- --prune-empty-dirs` |
 | Store partial files in dedicated directory | `./rsync-manager.sh /src /dst -c config/ftp_config.json -- --partial-dir=.rsync-partial` |
 | Exclude temp and heavy directories | `./rsync-manager.sh /src /dst -c config/ftp_config.json -- --exclude='*.tmp' --exclude='node_modules/' --exclude='.git/'` |
+| Upload with progress and verbose output | `./rsync-manager.sh /local/data /remote/backup -c config/ftp_config.json --upload --include-all -v` |
 
 ## Troubleshooting
 

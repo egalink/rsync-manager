@@ -7,7 +7,7 @@ fi
 set -euo pipefail
 
 SCRIPT_NAME=$(basename "$0")
-VERSION="3.0.0"
+VERSION="3.1.0"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BASE_DIR="${SCRIPT_DIR}"
 LOG_DIR="${BASE_DIR}/logs"
@@ -27,15 +27,17 @@ usage() {
 rsync-manager.sh v${VERSION}
 
 Description:
-    Sync remote files locally using rsync (SSH/SFTP or rsync daemon)
-    while preserving directory structure.
+    Bidirectional sync tool using rsync (SSH/SFTP or rsync daemon).
+    Download files from remote to local, or upload files from local to remote.
 
 Usage:
-    $0 [OPTIONS] <remote_directory> <local_directory> [-- <extra_rsync_options...>]
+    $0 [OPTIONS] <source_directory> <destination_directory> [-- <extra_rsync_options...>]
 
 Positional arguments:
-    <remote_directory>    Remote path to sync (e.g. /photos/2024)
-    <local_directory>     Local destination path
+    <source_directory>       Source path to sync from
+    <destination_directory>  Destination path to sync to
+    
+    Note: Use --upload to reverse direction (local → remote)
 
 Filtering options:
     -e, --extensions LIST    Specific extensions (e.g. ".jpg,.png,.pdf")
@@ -60,7 +62,8 @@ Connection options:
 Behavior options:
     -d, --dry-run            Simulation mode (no changes)
     -v, --verbose            More detailed rsync output
-    --delete                 Remove local files missing on remote
+    --delete                 Remove destination files missing on source
+    --upload                 Upload mode: sync from local to remote (default: download)
     --log-dir DIR            Logs directory (default: ${LOG_DIR})
     --no-color               Compatibility flag (no effect, plain output)
     --rsync-opt OPT          Extra rsync option (repeatable)
@@ -75,11 +78,25 @@ Supported credentials JSON fields:
     remote_base_path  (optional, default "/")
     rsync_module      (optional, for rsync daemon)
 
-Examples:
+Examples (DOWNLOAD mode - remote → local):
+    # Download images from remote /gallery to local /data/gallery
     $0 /gallery /data/gallery -c config/ftp_config.json --include-images
+    
+    # Download all files and delete local files not present on remote
     $0 /media /data/media -c config/ftp_config.json --include-all --delete
+    
+    # Download files with size filters
     $0 /files /data/files -c config/ftp_config.json --min-size 50K --max-size 20M
-    $0 /files /data/files -c config/ftp_config.json -- --copy-links --bwlimit=2m
+
+Examples (UPLOAD mode - local → remote):
+    # Upload images from local /data/photos to remote /backup/photos
+    $0 /data/photos /backup/photos -c config/ftp_config.json --upload --include-images
+    
+    # Upload videos with bandwidth limit
+    $0 /data/videos /backup/videos -c config/ftp_config.json --upload --include-videos -- --bwlimit=5m
+    
+    # Upload documents and delete remote files not present locally
+    $0 /data/docs /backup/docs -c config/ftp_config.json --upload --include-docs --delete
 
 Rsync advanced note:
     - To use additional native rsync features, pass them after '--'
@@ -236,6 +253,7 @@ EXCLUDE=""
 MIN_SIZE=""
 MAX_SIZE=""
 USE_COLOR="false"
+UPLOAD_MODE="false"
 RSYNC_EXTRA_OPTS=()
 
 INCLUDE_IMAGES="false"
@@ -251,7 +269,7 @@ EXCLUDE_IMAGES="false"
 
 TEMP=$(getopt \
     -o e:c:dvh \
-    --long extensions:,credentials:,port:,timeout:,dry-run,verbose,delete,exclude:,min-size:,max-size:,log-dir:,no-color,help,include-images,include-docs,include-videos,include-audio,include-all,exclude-images,exclude-videos,exclude-docs,exclude-audio,rsync-opt: \
+    --long extensions:,credentials:,port:,timeout:,dry-run,verbose,delete,exclude:,min-size:,max-size:,log-dir:,no-color,upload,help,include-images,include-docs,include-videos,include-audio,include-all,exclude-images,exclude-videos,exclude-docs,exclude-audio,rsync-opt: \
     -n "${SCRIPT_NAME}" -- "$@")
 eval set -- "${TEMP}"
 
@@ -283,6 +301,10 @@ while true; do
             ;;
         --delete)
             DELETE_MODE="--delete"
+            shift
+            ;;
+        --upload)
+            UPLOAD_MODE="true"
             shift
             ;;
         --exclude)
@@ -359,11 +381,11 @@ while true; do
 done
 
 if [ $# -lt 2 ]; then
-    error_exit "At least two arguments are required: <remote_directory> <local_directory>"
+    error_exit "At least two arguments are required: <source_directory> <destination_directory>"
 fi
 
-REMOTE_PATH="$1"
-LOCAL_PATH="$2"
+SOURCE_PATH="$1"
+DEST_PATH="$2"
 shift 2
 
 if [ $# -gt 0 ]; then
@@ -380,6 +402,14 @@ fi
 
 [ -z "${CREDENTIALS_FILE}" ] && error_exit "Credentials file is required (-c, --credentials)"
 [ ! -f "${CREDENTIALS_FILE}" ] && error_exit "Credentials file not found: ${CREDENTIALS_FILE}"
+
+if [ "${UPLOAD_MODE}" = "true" ]; then
+    REMOTE_PATH="${DEST_PATH}"
+    LOCAL_PATH="${SOURCE_PATH}"
+else
+    REMOTE_PATH="${SOURCE_PATH}"
+    LOCAL_PATH="${DEST_PATH}"
+fi
 
 mkdir -p "${LOCAL_PATH}"
 mkdir -p "${LOG_DIR}"
@@ -496,17 +526,27 @@ fi
 
 LOCAL_FULL_PATH="${LOCAL_PATH%/}/"
 
-log "INFO" "Starting synchronization v${VERSION}"
-log "INFO" "Remote source: ${REMOTE_FULL_PATH}"
-log "INFO" "Local destination: ${LOCAL_FULL_PATH}"
+if [ "${UPLOAD_MODE}" = "true" ]; then
+    SOURCE_FULL_PATH="${LOCAL_FULL_PATH}"
+    DEST_FULL_PATH="${REMOTE_FULL_PATH}"
+    SYNC_MODE="UPLOAD"
+else
+    SOURCE_FULL_PATH="${REMOTE_FULL_PATH}"
+    DEST_FULL_PATH="${LOCAL_FULL_PATH}"
+    SYNC_MODE="DOWNLOAD"
+fi
+
+log "INFO" "Starting synchronization v${VERSION} [${SYNC_MODE} mode]"
+log "INFO" "Source: ${SOURCE_FULL_PATH}"
+log "INFO" "Destination: ${DEST_FULL_PATH}"
 
 if [ "${USE_SSHPASS}" = "true" ]; then
     export SSHPASS="${FTP_PASS}"
-    if ! sshpass -e rsync "${RSYNC_OPTS[@]}" "${REMOTE_FULL_PATH}" "${LOCAL_FULL_PATH}" >> "${LOG_FILE}" 2>> "${ERROR_LOG}"; then
+    if ! sshpass -e rsync "${RSYNC_OPTS[@]}" "${SOURCE_FULL_PATH}" "${DEST_FULL_PATH}" >> "${LOG_FILE}" 2>> "${ERROR_LOG}"; then
         error_exit "Rsync failed. Check ${ERROR_LOG}"
     fi
 else
-    if ! rsync "${RSYNC_OPTS[@]}" "${REMOTE_FULL_PATH}" "${LOCAL_FULL_PATH}" >> "${LOG_FILE}" 2>> "${ERROR_LOG}"; then
+    if ! rsync "${RSYNC_OPTS[@]}" "${SOURCE_FULL_PATH}" "${DEST_FULL_PATH}" >> "${LOG_FILE}" 2>> "${ERROR_LOG}"; then
         error_exit "Rsync failed. Check ${ERROR_LOG}"
     fi
 fi

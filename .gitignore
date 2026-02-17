@@ -16,6 +16,7 @@ config/*.json
 *.tmp
 *.swp
 *.swo
+*.zip
 *~
 .DS_Store
 Thumbs.db
