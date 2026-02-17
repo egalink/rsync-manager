@@ -1,0 +1,29 @@
+# Logs generados por el script
+logs/
+*.log
+*.error.log
+
+# Local credentials and secrets
+config/*.local.json
+config/*.json
+*.secrets.json
+
+# Variables de entorno
+.env
+.env.*
+
+# Temporary and system files
+*.tmp
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Python cache (por si se agregan utilidades)
+__pycache__/
+*.pyc
+
+# IDE/editor
+.vscode/
+.idea/
