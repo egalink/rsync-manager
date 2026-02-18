@@ -29,13 +29,14 @@ rsync-manager.sh v${VERSION}
 Description:
     Bidirectional sync tool using rsync (SSH/SFTP or rsync daemon).
     Download files from remote to local, or upload files from local to remote.
+    Supports syncing directories or individual files.
 
 Usage:
-    $0 [OPTIONS] <source_directory> <destination_directory> [-- <extra_rsync_options...>]
+    $0 [OPTIONS] <source_path> <destination_path> [-- <extra_rsync_options...>]
 
 Positional arguments:
-    <source_directory>       Source path to sync from
-    <destination_directory>  Destination path to sync to
+    <source_path>        Source file or directory to sync from
+    <destination_path>   Destination file/directory path to sync to
     
     Note: Use --upload to reverse direction (local → remote)
 
@@ -87,20 +88,42 @@ Examples (DOWNLOAD mode - remote → local):
     
     # Download files with size filters
     $0 /files /data/files -c config/ftp_config.json --min-size 50K --max-size 20M
+    
+    # Download with checksum validation (slower but more accurate)
+    $0 /files /data/files -c config/ftp_config.json --include-all -- --checksum
 
 Examples (UPLOAD mode - local → remote):
-    # Upload images from local /data/photos to remote /backup/photos
+    # Upload a directory of images
     $0 /data/photos /backup/photos -c config/ftp_config.json --upload --include-images
     
-    # Upload videos with bandwidth limit
+    # Upload a single file (note: specify the file path directly)
+    $0 /data/backup.zip /backup/ -c config/ftp_config.json --upload
+    
+    # Upload multiple specific files with pattern
+    $0 /data/reports /backup/reports -c config/ftp_config.json --upload -e ".pdf,.xlsx"
+    
+    # Upload videos with bandwidth limit (5 MB/s)
     $0 /data/videos /backup/videos -c config/ftp_config.json --upload --include-videos -- --bwlimit=5m
     
     # Upload documents and delete remote files not present locally
     $0 /data/docs /backup/docs -c config/ftp_config.json --upload --include-docs --delete
 
-Rsync advanced note:
-    - To use additional native rsync features, pass them after '--'
-      or use --rsync-opt multiple times.
+Advanced rsync options:
+    You can pass additional native rsync options in two ways:
+    
+    1) Using -- followed by rsync options:
+       $0 /src /dst -c config.json -- --checksum --itemize-changes --bwlimit=10m
+    
+    2) Using --rsync-opt (repeatable for multiple options):
+       $0 /src /dst -c config.json --rsync-opt="--checksum" --rsync-opt="--bwlimit=10m"
+    
+    Common native rsync options:
+       --checksum         Validate files by checksum (slower, more accurate)
+       --bwlimit=RATE     Limit bandwidth (e.g., 5m = 5 MB/s)
+       --itemize-changes  Show detailed change list
+       --copy-links       Follow symlinks and copy the referenced files
+       --prune-empty-dirs Remove empty directories after filtering
+       --exclude=PATTERN  Exclude files matching pattern (e.g., --exclude='*.tmp')
 
 Option naming note:
     - This script uses English option names.
@@ -381,7 +404,7 @@ while true; do
 done
 
 if [ $# -lt 2 ]; then
-    error_exit "At least two arguments are required: <source_directory> <destination_directory>"
+    error_exit "At least two arguments are required: <source_path> <destination_path>"
 fi
 
 SOURCE_PATH="$1"
@@ -406,12 +429,15 @@ fi
 if [ "${UPLOAD_MODE}" = "true" ]; then
     REMOTE_PATH="${DEST_PATH}"
     LOCAL_PATH="${SOURCE_PATH}"
+    # In upload mode, source must exist
+    [ ! -e "${LOCAL_PATH}" ] && error_exit "Source path does not exist: ${LOCAL_PATH}"
 else
     REMOTE_PATH="${SOURCE_PATH}"
     LOCAL_PATH="${DEST_PATH}"
+    # Create local destination directory only in download mode
+    mkdir -p "${LOCAL_PATH}"
 fi
 
-mkdir -p "${LOCAL_PATH}"
 mkdir -p "${LOG_DIR}"
 
 LOG_FILE="${LOG_DIR}/sync_${TIMESTAMP}.log"
@@ -524,7 +550,13 @@ else
     REMOTE_FULL_PATH="${FTP_USER}@${FTP_HOST}:${REMOTE_EFFECTIVE_PATH#/}/"
 fi
 
-LOCAL_FULL_PATH="${LOCAL_PATH%/}/"
+# Handle local path: add trailing slash only for directories
+if [ -d "${LOCAL_PATH}" ]; then
+    LOCAL_FULL_PATH="${LOCAL_PATH%/}/"
+else
+    # It's a file, don't add trailing slash
+    LOCAL_FULL_PATH="${LOCAL_PATH}"
+fi
 
 if [ "${UPLOAD_MODE}" = "true" ]; then
     SOURCE_FULL_PATH="${LOCAL_FULL_PATH}"
